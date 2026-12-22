@@ -44,6 +44,7 @@ class PortfolioChartCard extends StatefulWidget {
 
 class _PortfolioChartCardState extends State<PortfolioChartCard> {
   int? _selectedIndex;
+  bool _animateChart = true;
 
   List<_ChartDatum> _buildData() {
     final fund = widget.state.selectedFund;
@@ -115,7 +116,10 @@ class _PortfolioChartCardState extends State<PortfolioChartCard> {
             leadingBadge: selectedFund != null
                 ? InkWell(
                     onTap: () {
-                      setState(() => _selectedIndex = null);
+                      setState(() {
+                        _selectedIndex = null;
+                        _animateChart = true;
+                      });
                       widget.onClearSelectedFund();
                     },
                     borderRadius: AppRadii.pillRadius,
@@ -143,7 +147,10 @@ class _PortfolioChartCardState extends State<PortfolioChartCard> {
             trailing: _TimeRangeToggle(
               selected: state.timeRange,
               onChanged: (range) {
-                setState(() => _selectedIndex = null);
+                setState(() {
+                  _selectedIndex = null;
+                  _animateChart = true;
+                });
                 widget.onTimeRangeChanged(range);
               },
             ),
@@ -217,7 +224,8 @@ class _PortfolioChartCardState extends State<PortfolioChartCard> {
                       style: AppTextStyles.labelMuted(fontSize: 13),
                     ),
                   )
-                : BarChart(
+                : RepaintBoundary(
+                    child: BarChart(
                     BarChartData(
                       maxY: maxY,
                       minY: 0,
@@ -290,7 +298,10 @@ class _PortfolioChartCardState extends State<PortfolioChartCard> {
                           if (event is FlTapUpEvent ||
                               event is FlPointerHoverEvent) {
                             if (idx != _selectedIndex) {
-                              setState(() => _selectedIndex = idx);
+                              setState(() {
+                                _selectedIndex = idx;
+                                _animateChart = false;
+                              });
                             }
                           }
                         },
@@ -373,9 +384,12 @@ class _PortfolioChartCardState extends State<PortfolioChartCard> {
                         );
                       }),
                     ),
-                    duration: const Duration(milliseconds: 220),
+                    duration: _animateChart
+                        ? const Duration(milliseconds: 180)
+                        : Duration.zero,
                     curve: Curves.easeOutCubic,
                   ),
+                ),
           ),
         ],
       ),

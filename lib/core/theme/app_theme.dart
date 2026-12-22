@@ -41,6 +41,21 @@ abstract final class AppSpacing {
   static const double xxl = 24;
 }
 
+abstract final class AppTypography {
+  /// Cross-platform CJK fallback chain so Linux/Kylin, macOS, and Windows
+  /// render Chinese text cleanly without tofu boxes.
+  static const List<String> fontFamilyFallback = <String>[
+    'Noto Sans CJK SC',
+    'PingFang SC',
+    'Microsoft YaHei',
+    'HarmonyOS Sans SC',
+    'MiSans',
+    'Source Han Sans SC',
+    'Droid Sans Fallback',
+    'sans-serif',
+  ];
+}
+
 abstract final class AppTextStyles {
   /// Returns a [TextStyle] configured with tabular lining figures so numeric
   /// columns and KPI values align cleanly without jitter.
@@ -57,6 +72,7 @@ abstract final class AppTextStyles {
       color: color,
       height: height,
       letterSpacing: letterSpacing,
+      fontFamilyFallback: AppTypography.fontFamilyFallback,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
   }
@@ -75,6 +91,7 @@ abstract final class AppTextStyles {
         color: color,
         height: 1.3,
         letterSpacing: -0.2,
+        fontFamilyFallback: AppTypography.fontFamilyFallback,
       );
 
   static TextStyle labelMuted({double fontSize = 12}) => TextStyle(
@@ -82,6 +99,7 @@ abstract final class AppTextStyles {
         fontWeight: FontWeight.w500,
         color: AppColors.muted,
         height: 1.3,
+        fontFamilyFallback: AppTypography.fontFamilyFallback,
       );
 }
 
@@ -144,10 +162,13 @@ abstract final class AppTheme {
       useMaterial3: true,
       brightness: Brightness.light,
       colorScheme: colorScheme,
+      fontFamilyFallback: AppTypography.fontFamilyFallback,
       scaffoldBackgroundColor: AppColors.canvas,
       canvasColor: AppColors.canvas,
       dividerColor: AppColors.border,
-      textTheme: baseTextTheme,
+      textTheme: baseTextTheme.apply(
+        fontFamilyFallback: AppTypography.fontFamilyFallback,
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: AppColors.canvas,
         foregroundColor: AppColors.ink,
