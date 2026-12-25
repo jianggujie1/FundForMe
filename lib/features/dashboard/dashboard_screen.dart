@@ -1,5 +1,3 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -180,29 +178,24 @@ class DashboardScreen extends ConsumerWidget {
                   backgroundColor: Colors.transparent,
                   elevation: 0,
                   shape: const RoundedRectangleBorder(),
-                  child: ClipRect(
-                    child: BackdropFilter(
-                      filter: ui.ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.glassFillStrong,
-                          border: Border(
-                            right: BorderSide(
-                              color: AppColors.glassBorder,
-                              width: 1,
-                            ),
-                          ),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: AppColors.glassFillStrong,
+                      border: Border(
+                        right: BorderSide(
+                          color: AppColors.glassBorder,
+                          width: 1,
                         ),
-                        child: SafeArea(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-                            child: Builder(
-                              builder: (drawerContext) => buildSidebar(
-                                showBrand: false,
-                                closeOnSelect: true,
-                                drawerContext: drawerContext,
-                              ),
-                            ),
+                      ),
+                    ),
+                    child: SafeArea(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+                        child: Builder(
+                          builder: (drawerContext) => buildSidebar(
+                            showBrand: false,
+                            closeOnSelect: true,
+                            drawerContext: drawerContext,
                           ),
                         ),
                       ),
@@ -549,9 +542,9 @@ class _BottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     return GlassCard(
       radius: 32,
-      blur: 28,
       padding: const EdgeInsets.all(6),
       fill: AppColors.glassFillStrong,
+      border: const Color(0xFFFFFFFF),
       shadows: AppShadows.floating,
       child: Row(
         children: [

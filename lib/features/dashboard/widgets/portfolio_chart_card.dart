@@ -343,10 +343,12 @@ class PortfolioChartCard extends StatelessWidget {
                       style: AppTextStyles.labelMuted(fontSize: 13),
                     ),
                   )
-                : LineChart(
-                    chartData,
-                    duration: const Duration(milliseconds: 260),
-                    curve: Curves.easeOutCubic,
+                : RepaintBoundary(
+                    child: LineChart(
+                      chartData,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutCubic,
+                    ),
                   ),
           ),
         ],

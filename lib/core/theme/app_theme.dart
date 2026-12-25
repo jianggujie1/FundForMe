@@ -11,10 +11,11 @@ abstract final class AppColors {
   // Surfaces
   static const Color surface = Color(0xFFFFFFFF);
 
-  /// Frosted-glass fills (white with alpha, blurred backdrop underneath).
-  static const Color glassFill = Color(0xBFFFFFFF);
-  static const Color glassFillStrong = Color(0xE6FFFFFF);
-  static const Color glassBorder = Color(0xD9FFFFFF);
+  /// Frosted-glass fills: translucent white over the soft canvas blobs. Kept
+  /// fairly opaque so regular cards stay crisp without expensive backdrop blur.
+  static const Color glassFill = Color(0xE3FFFFFF);
+  static const Color glassFillStrong = Color(0xF5FFFFFF);
+  static const Color glassBorder = Color(0xEDFFFFFF);
 
   static const Color border = Color(0xFFE3E5EA);
   static const Color subtleFill = Color(0xFFF2F3F6);
@@ -62,7 +63,7 @@ abstract final class AppSpacing {
 abstract final class AppShadows {
   /// Soft ambient shadow used by frosted cards.
   static const List<BoxShadow> card = [
-    BoxShadow(color: Color(0x0D0B0D12), blurRadius: 28, offset: Offset(0, 12)),
+    BoxShadow(color: Color(0x0D0B0D12), blurRadius: 18, offset: Offset(0, 8)),
     BoxShadow(color: Color(0x0A0B0D12), blurRadius: 6, offset: Offset(0, 2)),
   ];
 

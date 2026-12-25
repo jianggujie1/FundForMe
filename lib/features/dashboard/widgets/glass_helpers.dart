@@ -85,40 +85,42 @@ class GlassBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        const DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [AppColors.canvasTop, AppColors.canvasBottom],
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [AppColors.canvasTop, AppColors.canvasBottom],
+              ),
             ),
           ),
-        ),
-        const Positioned(
-          top: -140,
-          right: -110,
-          child: _GlowBlob(size: 360, color: Color(0xFFBFC8DA)),
-        ),
-        const Positioned(
-          top: 220,
-          left: -160,
-          child: _GlowBlob(size: 380, color: Color(0xFFD8D3E6)),
-        ),
-        const Positioned(
-          bottom: -160,
-          right: -80,
-          child: _GlowBlob(size: 420, color: Color(0xFFC7D0DE)),
-        ),
-        const Positioned(
-          top: 80,
-          left: 80,
-          child: _GlowBlob(size: 260, color: Color(0xFFFFFFFF)),
-        ),
-        child,
-      ],
+          const Positioned(
+            top: -140,
+            right: -110,
+            child: _GlowBlob(size: 360, color: Color(0xFFBFC8DA)),
+          ),
+          const Positioned(
+            top: 220,
+            left: -160,
+            child: _GlowBlob(size: 380, color: Color(0xFFD8D3E6)),
+          ),
+          const Positioned(
+            bottom: -160,
+            right: -80,
+            child: _GlowBlob(size: 420, color: Color(0xFFC7D0DE)),
+          ),
+          const Positioned(
+            top: 80,
+            left: 80,
+            child: _GlowBlob(size: 260, color: Color(0xFFFFFFFF)),
+          ),
+          child,
+        ],
+      ),
     );
   }
 }
@@ -150,15 +152,17 @@ class _GlowBlob extends StatelessWidget {
   }
 }
 
-/// Translucent frosted card: blurred backdrop, white glass fill, soft border
-/// and an ambient shadow outside the clip.
+/// Frosted glass card. The frosted look comes from a translucent white fill,
+/// white highlight border and soft shadow; real backdrop blur is opt-in via
+/// [blur] because multiple large [BackdropFilter]s tank scroll and page-switch
+/// frame times on mobile and web.
 class GlassCard extends StatelessWidget {
   const GlassCard({
     super.key,
     required this.child,
     this.padding = const EdgeInsets.all(20),
     this.radius,
-    this.blur = 24,
+    this.blur = 0,
     this.fill,
     this.border,
     this.shadows,
@@ -167,6 +171,9 @@ class GlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
   final double? radius;
+
+  /// Backdrop blur sigma. Keep at 0 for regular page cards; reserve > 0 for
+  /// short-lived overlays (dialogs).
   final double blur;
   final Color? fill;
   final Color? border;
@@ -175,28 +182,28 @@ class GlassCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderRadius = BorderRadius.circular(radius ?? AppRadii.card);
-    return DecoratedBox(
+    Widget content = Container(
+      padding: padding,
       decoration: BoxDecoration(
+        color: fill ?? AppColors.glassFill,
         borderRadius: borderRadius,
-        boxShadow: shadows ?? AppShadows.card,
+        border: Border.all(color: border ?? AppColors.glassBorder, width: 1),
       ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: fill ?? AppColors.glassFill,
-              borderRadius: borderRadius,
-              border: Border.all(
-                color: border ?? AppColors.glassBorder,
-                width: 1,
-              ),
-            ),
-            child: child,
-          ),
+      child: child,
+    );
+    if (blur > 0) {
+      content = BackdropFilter(
+        filter: ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+        child: content,
+      );
+    }
+    return RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          boxShadow: shadows ?? AppShadows.card,
         ),
+        child: ClipRRect(borderRadius: borderRadius, child: content),
       ),
     );
   }
@@ -467,7 +474,7 @@ class GlassDialog extends StatelessWidget {
         child: GlassCard(
           radius: AppRadii.sheet,
           fill: AppColors.glassFillStrong,
-          blur: 30,
+          blur: 24,
           shadows: AppShadows.floating,
           padding: padding,
           child: child,
