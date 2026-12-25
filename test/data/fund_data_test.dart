@@ -86,39 +86,69 @@ void main() {
       expect(EastmoneyFundApi.parseJsonpQuote('jsonpgz({bad json});'), isNull);
     });
 
-    test('parsePingzhongNavTrend extracts nav points and slices by range', () {
+    test('parsePingzhongNavTrend keeps full history and optional fields', () {
       final trendItems = List.generate(40, (i) {
-        final ts = DateTime(2026, 11, 1).add(Duration(days: i)).millisecondsSinceEpoch;
+        final ts = DateTime(
+          2026,
+          11,
+          1,
+        ).add(Duration(days: i)).millisecondsSinceEpoch;
         final nav = (1.5 + i * 0.01).toStringAsFixed(4);
-        return '{"x":$ts,"y":$nav,"equityReturn":0.25}';
+        return '{"x":$ts,"y":$nav,"equityReturn":0.25,"unitMoney":""}';
       }).join(',');
       final accItems = List.generate(40, (i) {
-        final ts = DateTime(2026, 11, 1).add(Duration(days: i)).millisecondsSinceEpoch;
+        final ts = DateTime(
+          2026,
+          11,
+          1,
+        ).add(Duration(days: i)).millisecondsSinceEpoch;
         final acc = (2.0 + i * 0.01).toStringAsFixed(4);
         return '[$ts,$acc]';
       }).join(',');
       final body =
           'var fS_code = "110020";\nvar Data_netWorthTrend = [$trendItems];\nvar Data_ACWorthTrend = [$accItems];';
 
-      final daily = EastmoneyFundApi.parsePingzhongNavTrend(
-        body,
-        range: TimeRange.daily,
-      );
-      final monthly = EastmoneyFundApi.parsePingzhongNavTrend(
-        body,
-        range: TimeRange.monthly,
-      );
-      final yearly = EastmoneyFundApi.parsePingzhongNavTrend(
-        body,
-        range: TimeRange.yearly,
-      );
+      final points = EastmoneyFundApi.parsePingzhongNavTrend(body);
 
-      expect(daily.length, 7);
-      expect(monthly.length, 30);
-      expect(yearly.length, 40);
-      expect(monthly.last.nav, closeTo(1.89, 1e-4));
-      expect(monthly.last.accNav, closeTo(2.39, 1e-4));
-      expect(monthly.last.changePercent, closeTo(0.25, 1e-4));
+      expect(points.length, 40);
+      expect(points.last.nav, closeTo(1.89, 1e-4));
+      expect(points.last.accNav, closeTo(2.39, 1e-4));
+      expect(points.last.changePercent, closeTo(0.25, 1e-4));
+      expect(points.last.corporateAction, isNull);
+    });
+
+    test('parsePingzhongNavTrend keeps missing fields null', () {
+      final ts1 = DateTime(2026, 11, 1).millisecondsSinceEpoch;
+      final ts2 = DateTime(2026, 11, 2).millisecondsSinceEpoch;
+      final body =
+          'var Data_netWorthTrend = ['
+          '{"x":$ts1,"y":1.0,"equityReturn":0},'
+          '{"x":$ts2,"y":0.9,"unitMoney":"分红：每10份派现金元"}'
+          '];';
+
+      final points = EastmoneyFundApi.parsePingzhongNavTrend(body);
+
+      expect(points, hasLength(2));
+      expect(points.first.accNav, isNull);
+      expect(points.first.changePercent, closeTo(0, 1e-9));
+      expect(points.last.accNav, isNull);
+      expect(points.last.changePercent, isNull);
+      expect(points.last.corporateAction, '分红：每10份派现金元');
+    });
+
+    test('parsePingzhongNavTrend skips invalid NAV rows', () {
+      final ts1 = DateTime(2026, 11, 1).millisecondsSinceEpoch;
+      final ts2 = DateTime(2026, 11, 2).millisecondsSinceEpoch;
+      final body =
+          'var Data_netWorthTrend = ['
+          '{"x":$ts1,"y":0,"equityReturn":0},'
+          '{"x":$ts2,"y":1.01,"equityReturn":1.0}'
+          '];';
+
+      final points = EastmoneyFundApi.parsePingzhongNavTrend(body);
+
+      expect(points, hasLength(1));
+      expect(points.single.nav, closeTo(1.01, 1e-9));
     });
 
     test('parsePingzhongNavTrend returns empty list on malformed input', () {
@@ -139,21 +169,24 @@ void main() {
       expect(SeedData.trades(), isNotEmpty);
     });
 
-    test('generatePortfolioPoints is deterministic and ends at current value', () {
-      final holdings = SeedData.holdings();
-      final totalValue = holdings.fold<double>(
-        0.0,
-        (sum, h) => sum + h.marketValue,
-      );
+    test(
+      'generatePortfolioPoints is deterministic and ends at current value',
+      () {
+        final holdings = SeedData.holdings();
+        final totalValue = holdings.fold<double>(
+          0.0,
+          (sum, h) => sum + h.marketValue,
+        );
 
-      for (final range in TimeRange.values) {
-        final a = SeedData.generatePortfolioPoints(holdings, range);
-        final b = SeedData.generatePortfolioPoints(holdings, range);
-        expect(a, isNotEmpty);
-        expect(a, equals(b));
-        expect(a.last.totalValue, closeTo(totalValue, 0.02));
-      }
-    });
+        for (final range in TimeRange.values) {
+          final a = SeedData.generatePortfolioPoints(holdings, range);
+          final b = SeedData.generatePortfolioPoints(holdings, range);
+          expect(a, isNotEmpty);
+          expect(a, equals(b));
+          expect(a.last.totalValue, closeTo(totalValue, 0.02));
+        }
+      },
+    );
 
     test('generateFallbackNavHistory ends at latestNav', () {
       final holding = SeedData.holdings().first;

@@ -10,52 +10,36 @@ class AppSidebar extends StatelessWidget {
     super.key,
     required this.state,
     required this.onSectionSelected,
-    required this.onAccountSelected,
     required this.onGroupSelected,
     required this.onSearchChanged,
     required this.onAddGroupPressed,
+    this.onRenameGroup,
+    this.onDeleteGroup,
     this.showNavigation = true,
     this.showBrand = true,
   });
 
   final DashboardState state;
   final ValueChanged<NavSection> onSectionSelected;
-  final ValueChanged<String> onAccountSelected;
   final ValueChanged<String?> onGroupSelected;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onAddGroupPressed;
+  final ValueChanged<WatchGroup>? onRenameGroup;
+  final ValueChanged<WatchGroup>? onDeleteGroup;
 
   /// Desktop sidebar shows section navigation; the mobile drawer only shows
-  /// account, search and group filters (sections live in the bottom nav).
+  /// search and group filters (sections live in the bottom nav).
   final bool showNavigation;
   final bool showBrand;
 
   static const List<({NavSection section, String label, IconData icon})>
   _navItems = [
-    (section: NavSection.overview, label: '概览', icon: Icons.grid_view_rounded),
-    (
-      section: NavSection.holdings,
-      label: '持仓明细',
-      icon: Icons.account_balance_wallet_outlined,
-    ),
-    (
-      section: NavSection.trades,
-      label: '交易记录',
-      icon: Icons.receipt_long_outlined,
-    ),
-    (section: NavSection.sip, label: '定投计划', icon: Icons.autorenew_rounded),
-    (
-      section: NavSection.calendar,
-      label: '收益日历',
-      icon: Icons.calendar_month_outlined,
-    ),
+    (section: NavSection.funds, label: '自选基金', icon: Icons.show_chart_rounded),
     (section: NavSection.settings, label: '设置', icon: Icons.settings_outlined),
   ];
 
   @override
   Widget build(BuildContext context) {
-    final accounts = state.accounts;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -94,7 +78,7 @@ class AppSidebar extends StatelessWidget {
           const Padding(
             padding: EdgeInsets.fromLTRB(4, 2, 4, 0),
             child: Text(
-              '账户与筛选',
+              '搜索与分组',
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w800,
@@ -105,124 +89,9 @@ class AppSidebar extends StatelessWidget {
           ),
         const SizedBox(height: 16),
 
-        // Account switcher
-        PopupMenuButton<String>(
-          tooltip: '切换账户',
-          offset: const Offset(0, 58),
-          color: AppColors.surface,
-          elevation: 8,
-          shadowColor: Colors.black.withValues(alpha: 0.08),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: const BorderSide(color: AppColors.border),
-          ),
-          onSelected: onAccountSelected,
-          itemBuilder: (context) => accounts
-              .map(
-                (account) => PopupMenuItem<String>(
-                  value: account,
-                  child: Row(
-                    children: [
-                      Icon(
-                        account == state.selectedAccount
-                            ? Icons.check_rounded
-                            : Icons.account_circle_outlined,
-                        size: 16,
-                        color: account == state.selectedAccount
-                            ? AppColors.ink
-                            : AppColors.muted,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        account,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: account == state.selectedAccount
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                          color: AppColors.ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-              .toList(),
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: Colors.white.withValues(alpha: 0.6),
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: AppColors.glassBorder),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    color: AppColors.ink,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: Text(
-                      state.selectedAccount.isNotEmpty
-                          ? state.selectedAccount.characters.first
-                          : '全',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        '当前账户',
-                        style: AppTextStyles.labelMuted(fontSize: 11),
-                      ),
-                      Text(
-                        state.selectedAccount,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
-                        ),
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(
-                  Icons.unfold_more_rounded,
-                  size: 18,
-                  color: AppColors.muted,
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 10),
-
-        // Search input
-        TextField(
+        _SidebarSearchField(
+          value: state.searchQuery,
           onChanged: onSearchChanged,
-          style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
-          decoration: const InputDecoration(
-            hintText: '搜索基金代码 / 名称',
-            prefixIcon: Icon(
-              Icons.search_rounded,
-              size: 18,
-              color: AppColors.muted,
-            ),
-            prefixIconConstraints: BoxConstraints(minWidth: 40, minHeight: 40),
-          ),
         ),
         const SizedBox(height: 16),
 
@@ -282,6 +151,12 @@ class AppSidebar extends StatelessWidget {
                     onTap: () => onGroupSelected(
                       state.selectedGroupId == group.id ? null : group.id,
                     ),
+                    onRename: onRenameGroup == null
+                        ? null
+                        : () => onRenameGroup!(group),
+                    onDelete: onDeleteGroup == null
+                        ? null
+                        : () => onDeleteGroup!(group),
                   ),
               ],
             ),
@@ -351,18 +226,77 @@ class _SidebarNavItem extends StatelessWidget {
   }
 }
 
+class _SidebarSearchField extends StatefulWidget {
+  const _SidebarSearchField({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  State<_SidebarSearchField> createState() => _SidebarSearchFieldState();
+}
+
+class _SidebarSearchFieldState extends State<_SidebarSearchField> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.value);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SidebarSearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value != _controller.text) {
+      _controller.text = widget.value;
+      _controller.selection = TextSelection.collapsed(
+        offset: _controller.text.length,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: _controller,
+      onChanged: widget.onChanged,
+      style: const TextStyle(fontSize: 13.5, color: AppColors.ink),
+      decoration: const InputDecoration(
+        hintText: '搜索基金代码 / 名称',
+        prefixIcon: Icon(
+          Icons.search_rounded,
+          size: 18,
+          color: AppColors.muted,
+        ),
+        prefixIconConstraints: BoxConstraints(minWidth: 40, minHeight: 40),
+      ),
+    );
+  }
+}
+
 class _GroupItem extends StatelessWidget {
   const _GroupItem({
     required this.label,
     required this.count,
     required this.selected,
     required this.onTap,
+    this.onRename,
+    this.onDelete,
   });
 
   final String label;
   final int count;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback? onRename;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -418,6 +352,42 @@ class _GroupItem extends StatelessWidget {
                       color: AppColors.muted,
                     ),
                   ),
+                  if (onRename != null || onDelete != null)
+                    PopupMenuButton<String>(
+                      tooltip: '分组操作',
+                      padding: EdgeInsets.zero,
+                      iconSize: 16,
+                      icon: const Icon(
+                        Icons.more_horiz_rounded,
+                        color: AppColors.muted,
+                      ),
+                      color: AppColors.surface,
+                      elevation: 8,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: const BorderSide(color: AppColors.border),
+                      ),
+                      onSelected: (value) {
+                        if (value == 'rename') {
+                          onRename?.call();
+                        } else if (value == 'delete') {
+                          onDelete?.call();
+                        }
+                      },
+                      itemBuilder: (context) => const [
+                        PopupMenuItem<String>(
+                          value: 'rename',
+                          child: Text('重命名', style: TextStyle(fontSize: 13)),
+                        ),
+                        PopupMenuItem<String>(
+                          value: 'delete',
+                          child: Text(
+                            '删除分组',
+                            style: TextStyle(fontSize: 13, color: AppColors.up),
+                          ),
+                        ),
+                      ],
+                    ),
                 ],
               ),
             ),

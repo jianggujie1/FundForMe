@@ -3,13 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../data/fund_providers.dart';
-import 'widgets/activity_card.dart';
 import 'widgets/app_sidebar.dart';
 import 'widgets/fund_dialogs.dart';
 import 'widgets/glass_helpers.dart';
 import 'widgets/holdings_rail.dart';
 import 'widgets/portfolio_chart_card.dart';
-import 'widgets/secondary_views.dart';
+import 'widgets/settings_view.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
@@ -19,31 +18,6 @@ class DashboardScreen extends ConsumerWidget {
     if (now.weekday >= DateTime.saturday) return '休市中';
     if (hour >= 9 && hour < 15) return 'A股交易中';
     return 'A股已收盘';
-  }
-
-  String _sectionSubtitle(
-    NavSection section,
-    DashboardState state,
-    DateTime now,
-  ) {
-    switch (section) {
-      case NavSection.overview:
-        return '${AppFormat.headerDate(now)} · ${_marketStatusLabel(now)}';
-      case NavSection.holdings:
-        return '${state.filteredHoldings.length} 只基金 · 市值 ${AppFormat.moneyCompact(state.totalMarketValue)}';
-      case NavSection.trades:
-        return '${state.trades.length} 笔交易记录';
-      case NavSection.sip:
-        final codes = state.trades
-            .where((t) => t.type == 'sip')
-            .map((t) => t.code)
-            .toSet();
-        return '${codes.length} 个定投计划';
-      case NavSection.calendar:
-        return '${now.year}年${now.month}月收益日历';
-      case NavSection.settings:
-        return '本地数据与应用设置';
-    }
   }
 
   @override
@@ -57,16 +31,10 @@ class DashboardScreen extends ConsumerWidget {
         final gutter = isDesktop ? 28.0 : 16.0;
         final now = DateTime.now();
 
-        final title = state.section == NavSection.overview && !isDesktop
-            ? 'FundForMe'
-            : switch (state.section) {
-                NavSection.overview => '总览',
-                NavSection.holdings => '持仓明细',
-                NavSection.trades => '交易记录',
-                NavSection.sip => '定投计划',
-                NavSection.calendar => '收益日历',
-                NavSection.settings => '设置',
-              };
+        final title = state.section == NavSection.funds ? '自选基金' : '设置';
+        final subtitle = state.section == NavSection.funds
+            ? '${state.filteredHoldings.length} 只基金 · ${AppFormat.headerDate(now)} · ${_marketStatusLabel(now)}'
+            : '行情刷新与本地自选数据';
 
         void closeDrawerIfNeeded(BuildContext drawerContext) {
           if (Navigator.of(drawerContext).canPop()) {
@@ -79,18 +47,13 @@ class DashboardScreen extends ConsumerWidget {
           required bool closeOnSelect,
           BuildContext? drawerContext,
         }) {
+          final dialogContext = drawerContext ?? context;
           return AppSidebar(
             state: state,
             showNavigation: isDesktop,
             showBrand: showBrand,
             onSectionSelected: (section) {
               controller.setSection(section);
-              if (closeOnSelect && drawerContext != null) {
-                closeDrawerIfNeeded(drawerContext);
-              }
-            },
-            onAccountSelected: (account) {
-              controller.setAccount(account);
               if (closeOnSelect && drawerContext != null) {
                 closeDrawerIfNeeded(drawerContext);
               }
@@ -103,9 +66,28 @@ class DashboardScreen extends ConsumerWidget {
             },
             onSearchChanged: controller.setSearchQuery,
             onAddGroupPressed: () => showAddGroupDialog(
-              drawerContext ?? context,
+              dialogContext,
               onAddGroup: controller.addGroup,
             ),
+            onRenameGroup: (group) => showGroupDialog(
+              dialogContext,
+              title: '重命名分组',
+              initialName: group.name,
+              confirmLabel: '保存',
+              onSubmit: (name) => controller.renameGroup(group.id, name),
+            ),
+            onDeleteGroup: (group) async {
+              final confirmed = await showConfirmDialog(
+                dialogContext,
+                title: '删除分组',
+                message: '确认删除分组「${group.name}」？组内基金将变为未分组，自选本身不会被删除。',
+                confirmLabel: '删除',
+                destructive: true,
+              );
+              if (confirmed) {
+                await controller.deleteGroup(group.id);
+              }
+            },
           );
         }
 
@@ -114,27 +96,22 @@ class DashboardScreen extends ConsumerWidget {
             children: [
               _PageHeader(
                 title: title,
-                subtitle: _sectionSubtitle(state.section, state, now),
+                subtitle: subtitle,
                 isMobile: !isDesktop,
                 isRefreshing: state.isRefreshing,
                 statusMessage: state.statusMessage,
-                calendarActive: state.section == NavSection.calendar,
                 onMenuTap: isDesktop
                     ? null
                     : () => Scaffold.of(scaffoldContext).openDrawer(),
-                onCalendarTap: () => controller.setSection(
-                  state.section == NavSection.calendar
-                      ? NavSection.overview
-                      : NavSection.calendar,
-                ),
                 onRefresh: controller.refreshQuotes,
-                onAddFund: () => showAddFundDialog(
-                  scaffoldContext,
-                  groups: state.groups,
-                  accounts: state.accounts,
-                  onSearchRemote: controller.searchRemoteFunds,
-                  onAddHolding: controller.addHolding,
-                ),
+                onAddFund: state.section == NavSection.funds
+                    ? () => showAddFundDialog(
+                        scaffoldContext,
+                        groups: state.groups,
+                        onSearchRemote: controller.searchRemoteFunds,
+                        onAddHolding: controller.addHolding,
+                      )
+                    : null,
               ),
               Expanded(
                 child: state.isLoading
@@ -258,107 +235,117 @@ class DashboardScreen extends ConsumerWidget {
     required bool isDesktop,
   }) {
     switch (state.section) {
-      case NavSection.overview:
-        final chart = PortfolioChartCard(
+      case NavSection.funds:
+        final funds = state.filteredHoldings;
+        if (funds.isEmpty) {
+          return _EmptyFundsCard(
+            hasAnyFunds: state.holdings.isNotEmpty,
+            onAddFund: () => showAddFundDialog(
+              context,
+              groups: state.groups,
+              onSearchRemote: controller.searchRemoteFunds,
+              onAddHolding: controller.addHolding,
+            ),
+          );
+        }
+
+        final detail = PortfolioChartCard(
           state: state,
           onTimeRangeChanged: controller.setTimeRange,
-          onClearSelectedFund: () => controller.selectFund(null),
-        );
-        final activity = ActivityCard(
-          trades: state.trades,
-          onAddTradePressed: () => showAddTradeDialog(
+          onEditFund: (fund) => showEditHoldingDialog(
             context,
-            holdings: state.holdings,
-            accounts: state.accounts,
-            onAddTrade: controller.addTrade,
+            holding: fund,
+            groups: state.groups,
+            onSave: controller.updateHolding,
           ),
+          onRemoveFund: (fund) async {
+            final confirmed = await showConfirmDialog(
+              context,
+              title: '移除自选基金',
+              message: '确认将 ${fund.name}（${fund.code}）移出自选？',
+              confirmLabel: '移除',
+              destructive: true,
+            );
+            if (confirmed) {
+              await controller.removeHolding(fund.code);
+            }
+          },
         );
-        final rail = HoldingsRail(
+        final watchlist = HoldingsRail(
           state: state,
           onSelectFund: controller.selectFund,
-          onViewAll: () => controller.setSection(NavSection.holdings),
         );
 
         if (isDesktop) {
           return Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                flex: 12,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [chart, const SizedBox(height: 16), activity],
-                ),
-              ),
+              Expanded(child: detail),
               const SizedBox(width: 16),
-              SizedBox(width: 336, child: rail),
+              SizedBox(width: 344, child: watchlist),
             ],
           );
         }
 
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            chart,
-            const SizedBox(height: 14),
-            rail,
-            const SizedBox(height: 14),
-            activity,
-          ],
+          children: [detail, const SizedBox(height: 14), watchlist],
         );
-
-      case NavSection.holdings:
-        return HoldingsListView(
-          state: state,
-          onAddHoldingPressed: () => showAddFundDialog(
-            context,
-            groups: state.groups,
-            accounts: state.accounts,
-            onSearchRemote: controller.searchRemoteFunds,
-            onAddHolding: controller.addHolding,
-          ),
-          onRemoveHolding: controller.removeHolding,
-          onSelectFund: (code) {
-            controller.selectFund(code);
-            controller.setSection(NavSection.overview);
-          },
-        );
-
-      case NavSection.trades:
-        return TradesView(
-          trades: state.trades,
-          onAddTradePressed: () => showAddTradeDialog(
-            context,
-            holdings: state.holdings,
-            accounts: state.accounts,
-            onAddTrade: controller.addTrade,
-          ),
-        );
-
-      case NavSection.sip:
-        return SipPlansView(
-          trades: state.trades,
-          holdings: state.holdings,
-          onAddTradePressed: () => showAddTradeDialog(
-            context,
-            holdings: state.holdings,
-            accounts: state.accounts,
-            onAddTrade: controller.addTrade,
-          ),
-        );
-
-      case NavSection.calendar:
-        return ProfitCalendarView(points: state.portfolioPoints);
 
       case NavSection.settings:
         return SettingsView(
           state: state,
           onRefresh: controller.refreshQuotes,
-          onExportJson: controller.exportJson,
-          onImportJson: controller.importJson,
           onResetSeed: controller.resetToSeedData,
         );
     }
+  }
+}
+
+class _EmptyFundsCard extends StatelessWidget {
+  const _EmptyFundsCard({required this.hasAnyFunds, required this.onAddFund});
+
+  final bool hasAnyFunds;
+  final VoidCallback onAddFund;
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+      child: Center(
+        child: Column(
+          children: [
+            const Icon(
+              Icons.stars_outlined,
+              size: 32,
+              color: AppColors.mutedLight,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              hasAnyFunds ? '当前筛选条件下暂无基金' : '还没有自选基金',
+              style: AppTextStyles.tabular(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w600,
+                color: AppColors.inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              hasAnyFunds ? '尝试清空搜索或切换自选分组' : '搜索基金代码或名称，添加到自选列表',
+              style: AppTextStyles.labelMuted(fontSize: 12.5),
+            ),
+            if (!hasAnyFunds) ...[
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: onAddFund,
+                icon: const Icon(Icons.add_rounded, size: 16),
+                label: const Text('添加基金'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -369,11 +356,9 @@ class _PageHeader extends StatelessWidget {
     required this.isMobile,
     required this.isRefreshing,
     required this.statusMessage,
-    required this.calendarActive,
-    required this.onCalendarTap,
     required this.onRefresh,
-    required this.onAddFund,
     this.onMenuTap,
+    this.onAddFund,
   });
 
   final String title;
@@ -381,11 +366,9 @@ class _PageHeader extends StatelessWidget {
   final bool isMobile;
   final bool isRefreshing;
   final String? statusMessage;
-  final bool calendarActive;
-  final VoidCallback onCalendarTap;
   final VoidCallback onRefresh;
-  final VoidCallback onAddFund;
   final VoidCallback? onMenuTap;
+  final VoidCallback? onAddFund;
 
   @override
   Widget build(BuildContext context) {
@@ -404,7 +387,7 @@ class _PageHeader extends StatelessWidget {
               if (onMenuTap != null) ...[
                 GlassIconButton(
                   icon: Icons.menu_rounded,
-                  tooltip: '账户与筛选',
+                  tooltip: '搜索与分组',
                   onPressed: onMenuTap,
                 ),
                 const SizedBox(width: 10),
@@ -419,33 +402,27 @@ class _PageHeader extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               GlassIconButton(
-                icon: calendarActive
-                    ? Icons.close_rounded
-                    : Icons.calendar_month_outlined,
-                tooltip: calendarActive ? '返回总览' : '收益日历',
-                onPressed: onCalendarTap,
-              ),
-              const SizedBox(width: 8),
-              GlassIconButton(
                 icon: Icons.refresh_rounded,
                 tooltip: '同步最新估值',
                 onPressed: onRefresh,
                 loading: isRefreshing,
               ),
-              const SizedBox(width: 8),
-              if (isMobile)
-                GlassIconButton(
-                  icon: Icons.add_rounded,
-                  tooltip: '添加基金',
-                  onPressed: onAddFund,
-                  filled: true,
-                )
-              else
-                FilledButton.icon(
-                  onPressed: onAddFund,
-                  icon: const Icon(Icons.add_rounded, size: 16),
-                  label: const Text('添加基金'),
-                ),
+              if (onAddFund != null) ...[
+                const SizedBox(width: 8),
+                if (isMobile)
+                  GlassIconButton(
+                    icon: Icons.add_rounded,
+                    tooltip: '添加基金',
+                    onPressed: onAddFund,
+                    filled: true,
+                  )
+                else
+                  FilledButton.icon(
+                    onPressed: onAddFund,
+                    icon: const Icon(Icons.add_rounded, size: 16),
+                    label: const Text('添加基金'),
+                  ),
+              ],
             ],
           ),
           const SizedBox(height: 6),
@@ -523,18 +500,7 @@ class _BottomNav extends StatelessWidget {
 
   static const List<({NavSection section, String label, IconData icon})>
   items = [
-    (section: NavSection.overview, label: '概览', icon: Icons.grid_view_rounded),
-    (
-      section: NavSection.holdings,
-      label: '持仓',
-      icon: Icons.account_balance_wallet_outlined,
-    ),
-    (
-      section: NavSection.trades,
-      label: '交易',
-      icon: Icons.receipt_long_outlined,
-    ),
-    (section: NavSection.sip, label: '定投', icon: Icons.autorenew_rounded),
+    (section: NavSection.funds, label: '基金', icon: Icons.show_chart_rounded),
     (section: NavSection.settings, label: '设置', icon: Icons.settings_outlined),
   ];
 
@@ -553,10 +519,7 @@ class _BottomNav extends StatelessWidget {
               child: _BottomNavItem(
                 label: item.label,
                 icon: item.icon,
-                selected:
-                    section == item.section ||
-                    (item.section == NavSection.overview &&
-                        section == NavSection.calendar),
+                selected: section == item.section,
                 onTap: () => onSectionSelected(item.section),
               ),
             ),

@@ -8,19 +8,12 @@ import '../core/models/fund_models.dart';
 import 'fund_repository.dart';
 import 'seed_data.dart';
 
-enum NavSection {
-  overview,
-  holdings,
-  trades,
-  sip,
-  calendar,
-  settings,
-}
+enum NavSection { funds, settings }
 
 @immutable
 class DashboardState {
   const DashboardState({
-    this.section = NavSection.overview,
+    this.section = NavSection.funds,
     this.selectedAccount = SeedData.allAccountsLabel,
     this.selectedGroupId,
     this.searchQuery = '',
@@ -29,8 +22,9 @@ class DashboardState {
     this.holdings = const [],
     this.groups = const [],
     this.trades = const [],
+    this.accountLabels = const [],
     this.portfolioPoints = const [],
-    this.selectedFundNav = const [],
+    this.selectedFundNavHistory = const NavHistory.empty(),
     this.isLoading = false,
     this.isRefreshing = false,
     this.statusMessage,
@@ -46,8 +40,9 @@ class DashboardState {
   final List<FundHolding> holdings;
   final List<WatchGroup> groups;
   final List<TradeRecord> trades;
+  final List<String> accountLabels;
   final List<PortfolioPoint> portfolioPoints;
-  final List<NavPoint> selectedFundNav;
+  final NavHistory selectedFundNavHistory;
   final bool isLoading;
   final bool isRefreshing;
   final String? statusMessage;
@@ -55,6 +50,11 @@ class DashboardState {
 
   List<String> get accounts {
     final set = <String>{SeedData.allAccountsLabel};
+    for (final a in accountLabels) {
+      if (a.trim().isNotEmpty) {
+        set.add(a.trim());
+      }
+    }
     for (final h in holdings) {
       if (h.account.trim().isNotEmpty) {
         set.add(h.account.trim());
@@ -75,24 +75,26 @@ class DashboardState {
       }
     }
 
-    return holdings.where((h) {
-      if (selectedAccount != SeedData.allAccountsLabel &&
-          h.account != selectedAccount) {
-        return false;
-      }
-      if (activeGroup != null) {
-        final inCodes = activeGroup.fundCodes.contains(h.code);
-        final inName = h.groupName == activeGroup.name;
-        if (!inCodes && !inName) return false;
-      }
-      if (query.isNotEmpty) {
-        final matchesCode = h.code.toLowerCase().contains(query);
-        final matchesName = h.name.toLowerCase().contains(query);
-        final matchesGroup = h.groupName.toLowerCase().contains(query);
-        if (!matchesCode && !matchesName && !matchesGroup) return false;
-      }
-      return true;
-    }).toList(growable: false);
+    return holdings
+        .where((h) {
+          if (selectedAccount != SeedData.allAccountsLabel &&
+              h.account != selectedAccount) {
+            return false;
+          }
+          if (activeGroup != null) {
+            final inCodes = activeGroup.fundCodes.contains(h.code);
+            final inName = h.groupName == activeGroup.name;
+            if (!inCodes && !inName) return false;
+          }
+          if (query.isNotEmpty) {
+            final matchesCode = h.code.toLowerCase().contains(query);
+            final matchesName = h.name.toLowerCase().contains(query);
+            final matchesGroup = h.groupName.toLowerCase().contains(query);
+            if (!matchesCode && !matchesName && !matchesGroup) return false;
+          }
+          return true;
+        })
+        .toList(growable: false);
   }
 
   double get totalMarketValue =>
@@ -136,8 +138,9 @@ class DashboardState {
     List<FundHolding>? holdings,
     List<WatchGroup>? groups,
     List<TradeRecord>? trades,
+    List<String>? accountLabels,
     List<PortfolioPoint>? portfolioPoints,
-    List<NavPoint>? selectedFundNav,
+    NavHistory? selectedFundNavHistory,
     bool? isLoading,
     bool? isRefreshing,
     String? statusMessage,
@@ -158,8 +161,10 @@ class DashboardState {
       holdings: holdings ?? this.holdings,
       groups: groups ?? this.groups,
       trades: trades ?? this.trades,
+      accountLabels: accountLabels ?? this.accountLabels,
       portfolioPoints: portfolioPoints ?? this.portfolioPoints,
-      selectedFundNav: selectedFundNav ?? this.selectedFundNav,
+      selectedFundNavHistory:
+          selectedFundNavHistory ?? this.selectedFundNavHistory,
       isLoading: isLoading ?? this.isLoading,
       isRefreshing: isRefreshing ?? this.isRefreshing,
       statusMessage: clearStatusMessage
@@ -190,8 +195,11 @@ class DashboardController extends Notifier<DashboardState> {
       holdings: seedHoldings,
       groups: seedGroups,
       trades: seedTrades,
-      portfolioPoints:
-          SeedData.generatePortfolioPoints(seedHoldings, TimeRange.monthly),
+      accountLabels: SeedData.accounts(),
+      portfolioPoints: SeedData.generatePortfolioPoints(
+        seedHoldings,
+        TimeRange.monthly,
+      ),
       isLoading: true,
       lastUpdated: DateTime.now(),
     );
@@ -204,6 +212,7 @@ class DashboardController extends Notifier<DashboardState> {
       final holdings = await _source.loadHoldings();
       final groups = await _source.loadGroups();
       final trades = await _source.loadTrades();
+      final accountLabels = await _source.loadAccounts();
       DateTime lastUpdated = DateTime.now();
       final source = _source;
       if (source is FundRepository) {
@@ -214,6 +223,7 @@ class DashboardController extends Notifier<DashboardState> {
         holdings: holdings,
         groups: groups,
         trades: trades,
+        accountLabels: accountLabels,
         isLoading: false,
         lastUpdated: lastUpdated,
         clearStatusMessage: true,
@@ -272,56 +282,77 @@ class DashboardController extends Notifier<DashboardState> {
   }
 
   void setTimeRange(TimeRange range) {
-    final next = state.copyWith(timeRange: range);
+    final selectedCode = state.selectedFundCode;
+    final currentHistory = state.selectedFundNavHistory;
+    final nextHistory =
+        selectedCode != null &&
+            currentHistory.source == NavHistorySource.fallback &&
+            currentHistory.points.isNotEmpty
+        ? NavHistory.fallback(points: _fallbackNavPoints(selectedCode, range))
+        : currentHistory;
+    final next = state.copyWith(
+      timeRange: range,
+      selectedFundNavHistory: nextHistory,
+    );
     state = next.copyWith(
       portfolioPoints: SeedData.generatePortfolioPoints(
         next.filteredHoldings,
         range,
       ),
     );
-    final selectedCode = state.selectedFundCode;
-    if (selectedCode != null && selectedCode.isNotEmpty) {
-      Future.microtask(() => _loadSelectedFundNav(selectedCode, range));
-    }
   }
 
   Future<void> selectFund(String? code) async {
     if (code == null || code.isEmpty) {
       state = state.copyWith(
         clearSelectedFundCode: true,
-        selectedFundNav: const [],
+        selectedFundNavHistory: const NavHistory.empty(),
       );
       return;
     }
 
-    final holding = state.holdings.cast<FundHolding?>().firstWhere(
-          (h) => h?.code == code,
-          orElse: () => null,
-        );
-    final previewNav = holding != null
-        ? SeedData.generateFallbackNavHistory(holding, state.timeRange)
-        : const <NavPoint>[];
-
     state = state.copyWith(
       selectedFundCode: code,
-      selectedFundNav: previewNav,
+      selectedFundNavHistory: const NavHistory.empty(),
     );
-    await _loadSelectedFundNav(code, state.timeRange);
+    await _loadSelectedFundNav(code);
   }
 
-  Future<void> _loadSelectedFundNav(String code, TimeRange range) async {
-    final nav = await _source.fetchNavHistory(code, range: range);
-    if (state.selectedFundCode == code && state.timeRange == range) {
-      state = state.copyWith(selectedFundNav: nav);
-    }
+  Future<void> _loadSelectedFundNav(String code) async {
+    final history = await _source.fetchNavHistory(code);
+    if (state.selectedFundCode != code) return;
+    final resolved = history.points.isNotEmpty
+        ? history
+        : NavHistory.fallback(
+            points: _fallbackNavPoints(code, state.timeRange),
+          );
+    state = state.copyWith(selectedFundNavHistory: resolved);
+  }
+
+  List<NavPoint> _fallbackNavPoints(String code, TimeRange range) {
+    final holding =
+        state.holdings.cast<FundHolding?>().firstWhere(
+          (h) => h?.code == code,
+          orElse: () => null,
+        ) ??
+        FundHolding(
+          code: code,
+          name: code,
+          account: '支付宝',
+          groupName: '核心宽基',
+          shares: 0,
+          costNav: 1.0,
+          latestNav: 1.0,
+          dayChangePercent: 0.0,
+          estimatedChangePercent: 0.0,
+          updatedAt: DateTime.now(),
+        );
+    return SeedData.generateFallbackNavHistory(holding, range);
   }
 
   Future<void> refreshQuotes() async {
     if (state.isRefreshing) return;
-    state = state.copyWith(
-      isRefreshing: true,
-      statusMessage: '正在同步最新估值…',
-    );
+    state = state.copyWith(isRefreshing: true, statusMessage: '正在同步最新估值…');
 
     final updated = <FundHolding>[];
     var successCount = 0;
@@ -368,35 +399,8 @@ class DashboardController extends Notifier<DashboardState> {
     );
   }
 
-  Future<void> addHolding(FundHolding holding) async {
-    final existingIndex =
-        state.holdings.indexWhere((h) => h.code == holding.code);
-    final updatedHoldings = [...state.holdings];
-    if (existingIndex >= 0) {
-      updatedHoldings[existingIndex] = holding;
-    } else {
-      updatedHoldings.add(holding);
-    }
-
-    await _source.saveHoldings(updatedHoldings);
-
-    // Ensure matching group includes this fund code.
-    final updatedGroups = state.groups.map((group) {
-      if (group.name == holding.groupName &&
-          !group.fundCodes.contains(holding.code)) {
-        return group.copyWith(fundCodes: [...group.fundCodes, holding.code]);
-      }
-      return group;
-    }).toList(growable: false);
-    await _source.saveGroups(updatedGroups);
-
-    final next = state.copyWith(
-      holdings: updatedHoldings,
-      groups: updatedGroups,
-      lastUpdated: DateTime.now(),
-      statusMessage: '已保存持仓 ${holding.name}',
-    );
-    state = next.copyWith(
+  DashboardState _withPortfolio(DashboardState next) {
+    return next.copyWith(
       portfolioPoints: SeedData.generatePortfolioPoints(
         next.filteredHoldings,
         next.timeRange,
@@ -404,9 +408,239 @@ class DashboardController extends Notifier<DashboardState> {
     );
   }
 
+  /// Moves [code] into the group named [groupName] (empty means ungrouped)
+  /// while removing it from every other group.
+  List<WatchGroup> _syncGroupsForCode(
+    List<WatchGroup> groups,
+    String code,
+    String groupName,
+  ) {
+    return groups
+        .map((group) {
+          final codes = group.fundCodes.where((c) => c != code).toList();
+          if (groupName.isNotEmpty &&
+              group.name == groupName &&
+              !codes.contains(code)) {
+            codes.add(code);
+          }
+          return group.copyWith(fundCodes: codes);
+        })
+        .toList(growable: false);
+  }
+
+  String _defaultGroupName(List<WatchGroup> groups) {
+    if (groups.isEmpty) return '';
+    for (final group in groups) {
+      if (group.name == '核心宽基') return group.name;
+    }
+    return groups.first.name;
+  }
+
+  /// Folds a trade into the holdings list. Returns updated holdings/groups.
+  ({List<FundHolding> holdings, List<WatchGroup> groups}) _applyTrade(
+    List<FundHolding> holdings,
+    List<WatchGroup> groups,
+    TradeRecord trade,
+  ) {
+    if (trade.code.isEmpty || trade.shares <= 0) {
+      return (holdings: holdings, groups: groups);
+    }
+    final updated = [...holdings];
+    final index = updated.indexWhere((h) => h.code == trade.code);
+
+    if (trade.type == 'sell') {
+      if (index < 0) return (holdings: holdings, groups: groups);
+      final existing = updated[index];
+      final remaining = existing.shares - trade.shares;
+      if (remaining <= 1e-6) {
+        updated.removeAt(index);
+        return (
+          holdings: updated,
+          groups: _syncGroupsForCode(groups, trade.code, ''),
+        );
+      }
+      updated[index] = existing.copyWith(
+        shares: remaining,
+        updatedAt: DateTime.now(),
+      );
+      return (holdings: updated, groups: groups);
+    }
+
+    // buy / sip
+    final cost = trade.amount > 0 ? trade.amount : trade.shares * trade.nav;
+    if (index >= 0) {
+      final existing = updated[index];
+      final totalShares = existing.shares + trade.shares;
+      final totalCost = existing.costNav * existing.shares + cost;
+      updated[index] = existing.copyWith(
+        shares: totalShares,
+        costNav: totalShares > 0 ? totalCost / totalShares : existing.costNav,
+        account: trade.account.isNotEmpty ? trade.account : existing.account,
+        updatedAt: DateTime.now(),
+      );
+      return (holdings: updated, groups: groups);
+    }
+
+    final groupName = _defaultGroupName(groups);
+    updated.add(
+      FundHolding(
+        code: trade.code,
+        name: trade.fundName,
+        account: trade.account,
+        groupName: groupName,
+        shares: trade.shares,
+        costNav: trade.shares > 0 ? cost / trade.shares : trade.nav,
+        latestNav: trade.nav,
+        dayChangePercent: 0,
+        estimatedChangePercent: 0,
+        updatedAt: DateTime.now(),
+      ),
+    );
+    return (
+      holdings: updated,
+      groups: _syncGroupsForCode(groups, trade.code, groupName),
+    );
+  }
+
+  /// Reverses a previously applied trade (used when editing or deleting it).
+  ({List<FundHolding> holdings, List<WatchGroup> groups}) _reverseTrade(
+    List<FundHolding> holdings,
+    List<WatchGroup> groups,
+    TradeRecord trade,
+  ) {
+    final updated = [...holdings];
+    final index = updated.indexWhere((h) => h.code == trade.code);
+
+    if (trade.type == 'sell') {
+      if (index >= 0) {
+        updated[index] = updated[index].copyWith(
+          shares: updated[index].shares + trade.shares,
+          updatedAt: DateTime.now(),
+        );
+        return (holdings: updated, groups: groups);
+      }
+      final groupName = _defaultGroupName(groups);
+      updated.add(
+        FundHolding(
+          code: trade.code,
+          name: trade.fundName,
+          account: trade.account,
+          groupName: groupName,
+          shares: trade.shares,
+          costNav: trade.nav,
+          latestNav: trade.nav,
+          dayChangePercent: 0,
+          estimatedChangePercent: 0,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      return (
+        holdings: updated,
+        groups: _syncGroupsForCode(groups, trade.code, groupName),
+      );
+    }
+
+    // reverse buy / sip
+    if (index < 0) return (holdings: holdings, groups: groups);
+    final existing = updated[index];
+    final remainingShares = existing.shares - trade.shares;
+    if (remainingShares <= 1e-6) {
+      updated.removeAt(index);
+      return (
+        holdings: updated,
+        groups: _syncGroupsForCode(groups, trade.code, ''),
+      );
+    }
+    final cost = trade.amount > 0 ? trade.amount : trade.shares * trade.nav;
+    final remainingCost = existing.shares * existing.costNav - cost;
+    updated[index] = existing.copyWith(
+      shares: remainingShares,
+      costNav: remainingCost > 0
+          ? remainingCost / remainingShares
+          : existing.costNav,
+      updatedAt: DateTime.now(),
+    );
+    return (holdings: updated, groups: groups);
+  }
+
+  Future<void> addHolding(FundHolding holding) async {
+    final existingIndex = state.holdings.indexWhere(
+      (h) => h.code == holding.code,
+    );
+    final updatedHoldings = [...state.holdings];
+    var merged = false;
+
+    if (existingIndex >= 0) {
+      final existing = updatedHoldings[existingIndex];
+      final totalShares = existing.shares + holding.shares;
+      final totalCost =
+          existing.shares * existing.costNav + holding.shares * holding.costNav;
+      updatedHoldings[existingIndex] = existing.copyWith(
+        name: holding.name.isNotEmpty ? holding.name : existing.name,
+        account: holding.account,
+        groupName: holding.groupName,
+        shares: totalShares,
+        costNav: totalShares > 0 ? totalCost / totalShares : holding.costNav,
+        latestNav: holding.latestNav > 0
+            ? holding.latestNav
+            : existing.latestNav,
+        dayChangePercent: holding.dayChangePercent != 0
+            ? holding.dayChangePercent
+            : existing.dayChangePercent,
+        estimatedChangePercent: holding.estimatedChangePercent != 0
+            ? holding.estimatedChangePercent
+            : existing.estimatedChangePercent,
+        updatedAt: DateTime.now(),
+      );
+      merged = true;
+    } else {
+      updatedHoldings.add(holding);
+    }
+
+    final updatedGroups = _syncGroupsForCode(
+      state.groups,
+      holding.code,
+      holding.groupName,
+    );
+    await _source.saveHoldings(updatedHoldings);
+    await _source.saveGroups(updatedGroups);
+
+    final next = state.copyWith(
+      holdings: updatedHoldings,
+      groups: updatedGroups,
+      lastUpdated: DateTime.now(),
+      statusMessage: merged
+          ? '已更新自选基金 ${holding.name}'
+          : '已添加自选基金 ${holding.name}',
+    );
+    state = _withPortfolio(next);
+  }
+
+  Future<void> updateHolding(FundHolding holding) async {
+    final index = state.holdings.indexWhere((h) => h.code == holding.code);
+    if (index < 0) return;
+    final updatedHoldings = [...state.holdings];
+    updatedHoldings[index] = holding;
+    final updatedGroups = _syncGroupsForCode(
+      state.groups,
+      holding.code,
+      holding.groupName,
+    );
+    await _source.saveHoldings(updatedHoldings);
+    await _source.saveGroups(updatedGroups);
+    final next = state.copyWith(
+      holdings: updatedHoldings,
+      groups: updatedGroups,
+      lastUpdated: DateTime.now(),
+      statusMessage: '已更新自选基金 ${holding.name}',
+    );
+    state = _withPortfolio(next);
+  }
+
   Future<void> removeHolding(String code) async {
-    final updatedHoldings =
-        state.holdings.where((h) => h.code != code).toList(growable: false);
+    final updatedHoldings = state.holdings
+        .where((h) => h.code != code)
+        .toList(growable: false);
     final updatedGroups = state.groups
         .map(
           (g) => g.copyWith(
@@ -422,17 +656,127 @@ class DashboardController extends Notifier<DashboardState> {
       holdings: updatedHoldings,
       groups: updatedGroups,
       clearSelectedFundCode: state.selectedFundCode == code,
-      selectedFundNav:
-          state.selectedFundCode == code ? const [] : state.selectedFundNav,
+      selectedFundNavHistory: state.selectedFundCode == code
+          ? const NavHistory.empty()
+          : state.selectedFundNavHistory,
       lastUpdated: DateTime.now(),
-      statusMessage: '已移除持仓 $code',
+      statusMessage: '已移除自选基金 $code',
     );
-    state = next.copyWith(
-      portfolioPoints: SeedData.generatePortfolioPoints(
-        next.filteredHoldings,
-        next.timeRange,
-      ),
+    state = _withPortfolio(next);
+  }
+
+  Future<void> renameGroup(String id, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    final index = state.groups.indexWhere((g) => g.id == id);
+    if (index < 0) return;
+    if (state.groups.any((g) => g.id != id && g.name == trimmed)) {
+      state = state.copyWith(statusMessage: '分组「$trimmed」已存在');
+      return;
+    }
+    final oldName = state.groups[index].name;
+    final updatedGroups = [
+      for (final g in state.groups)
+        if (g.id == id) g.copyWith(name: trimmed) else g,
+    ];
+    final updatedHoldings = [
+      for (final h in state.holdings)
+        if (h.groupName == oldName) h.copyWith(groupName: trimmed) else h,
+    ];
+    await _source.saveGroups(updatedGroups);
+    await _source.saveHoldings(updatedHoldings);
+    final next = state.copyWith(
+      groups: updatedGroups,
+      holdings: updatedHoldings,
+      statusMessage: '已重命名分组为「$trimmed」',
     );
+    state = _withPortfolio(next);
+  }
+
+  Future<void> deleteGroup(String id) async {
+    final index = state.groups.indexWhere((g) => g.id == id);
+    if (index < 0) return;
+    final group = state.groups[index];
+    final updatedGroups = state.groups
+        .where((g) => g.id != id)
+        .toList(growable: false);
+    final updatedHoldings = [
+      for (final h in state.holdings)
+        if (h.groupName == group.name) h.copyWith(groupName: '') else h,
+    ];
+    await _source.saveGroups(updatedGroups);
+    await _source.saveHoldings(updatedHoldings);
+    final next = state.copyWith(
+      groups: updatedGroups,
+      holdings: updatedHoldings,
+      clearSelectedGroupId: state.selectedGroupId == id,
+      statusMessage: '已删除分组「${group.name}」',
+    );
+    state = _withPortfolio(next);
+  }
+
+  Future<void> addAccount(String name) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return;
+    if (state.accounts.contains(trimmed)) {
+      state = state.copyWith(statusMessage: '账户「$trimmed」已存在');
+      return;
+    }
+    final updated = [...state.accountLabels, trimmed];
+    await _source.saveAccounts(updated);
+    state = state.copyWith(
+      accountLabels: updated,
+      statusMessage: '已创建账户「$trimmed」',
+    );
+  }
+
+  Future<void> renameAccount(String oldName, String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty || trimmed == oldName) return;
+    if (state.accounts.contains(trimmed)) {
+      state = state.copyWith(statusMessage: '账户「$trimmed」已存在');
+      return;
+    }
+    final updatedLabels = [
+      for (final a in state.accountLabels) a == oldName ? trimmed : a,
+    ];
+    if (!updatedLabels.contains(trimmed)) updatedLabels.add(trimmed);
+    final updatedHoldings = [
+      for (final h in state.holdings)
+        if (h.account == oldName) h.copyWith(account: trimmed) else h,
+    ];
+    await _source.saveAccounts(updatedLabels);
+    await _source.saveHoldings(updatedHoldings);
+    final next = state.copyWith(
+      accountLabels: updatedLabels,
+      holdings: updatedHoldings,
+      selectedAccount: state.selectedAccount == oldName
+          ? trimmed
+          : state.selectedAccount,
+      statusMessage: '已重命名账户为「$trimmed」',
+    );
+    state = _withPortfolio(next);
+  }
+
+  Future<void> deleteAccount(String name) async {
+    if (name == SeedData.allAccountsLabel) return;
+    final inUse = state.holdings.any((h) => h.account == name);
+    if (inUse) {
+      state = state.copyWith(statusMessage: '账户「$name」下仍有持仓，无法删除');
+      return;
+    }
+    final updatedLabels = state.accountLabels
+        .where((a) => a != name)
+        .toList(growable: false);
+    await _source.saveAccounts(updatedLabels);
+    final next = state.copyWith(
+      accountLabels: updatedLabels,
+      selectedAccount: state.selectedAccount == name
+          ? SeedData.allAccountsLabel
+          : state.selectedAccount,
+      statusMessage: '已删除账户「$name」',
+    );
+    state = _withPortfolio(next);
   }
 
   Future<void> addGroup(String name) async {
@@ -459,13 +803,86 @@ class DashboardController extends Notifier<DashboardState> {
   }
 
   Future<void> addTrade(TradeRecord trade) async {
-    final updatedTrades = [trade, ...state.trades];
+    final applied = trade.copyWith(appliedToHoldings: true);
+    final result = _applyTrade(state.holdings, state.groups, applied);
+    final updatedTrades = [applied, ...state.trades];
+    await _source.saveHoldings(result.holdings);
+    await _source.saveGroups(result.groups);
     await _source.saveTrades(updatedTrades);
-    state = state.copyWith(
+    final next = state.copyWith(
+      holdings: result.holdings,
+      groups: result.groups,
       trades: updatedTrades,
       lastUpdated: DateTime.now(),
       statusMessage: '已记录交易 ${trade.fundName}',
     );
+    state = _withPortfolio(next);
+  }
+
+  Future<void> updateTrade(TradeRecord updated) async {
+    final index = state.trades.indexWhere((t) => t.id == updated.id);
+    if (index < 0) return;
+    final existing = state.trades[index];
+
+    var holdings = state.holdings;
+    var groups = state.groups;
+    if (existing.appliedToHoldings) {
+      final reversed = _reverseTrade(holdings, groups, existing);
+      holdings = reversed.holdings;
+      groups = reversed.groups;
+    }
+
+    final stored = updated.copyWith(
+      appliedToHoldings: existing.appliedToHoldings,
+    );
+    if (stored.appliedToHoldings) {
+      final applied = _applyTrade(holdings, groups, stored);
+      holdings = applied.holdings;
+      groups = applied.groups;
+    }
+
+    final updatedTrades = [...state.trades];
+    updatedTrades[index] = stored;
+    await _source.saveHoldings(holdings);
+    await _source.saveGroups(groups);
+    await _source.saveTrades(updatedTrades);
+
+    final next = state.copyWith(
+      holdings: holdings,
+      groups: groups,
+      trades: updatedTrades,
+      lastUpdated: DateTime.now(),
+      statusMessage: '已更新交易 ${stored.fundName}',
+    );
+    state = _withPortfolio(next);
+  }
+
+  Future<void> deleteTrade(String id) async {
+    final index = state.trades.indexWhere((t) => t.id == id);
+    if (index < 0) return;
+    final existing = state.trades[index];
+
+    var holdings = state.holdings;
+    var groups = state.groups;
+    if (existing.appliedToHoldings) {
+      final reversed = _reverseTrade(holdings, groups, existing);
+      holdings = reversed.holdings;
+      groups = reversed.groups;
+    }
+
+    final updatedTrades = [...state.trades]..removeAt(index);
+    await _source.saveHoldings(holdings);
+    await _source.saveGroups(groups);
+    await _source.saveTrades(updatedTrades);
+
+    final next = state.copyWith(
+      holdings: holdings,
+      groups: groups,
+      trades: updatedTrades,
+      lastUpdated: DateTime.now(),
+      statusMessage: '已删除交易记录',
+    );
+    state = _withPortfolio(next);
   }
 
   Future<List<FundQuote>> searchRemoteFunds(String query) async {
@@ -480,6 +897,9 @@ class DashboardController extends Notifier<DashboardState> {
       'holdings': state.holdings.map((e) => e.toJson()).toList(),
       'groups': state.groups.map((e) => e.toJson()).toList(),
       'trades': state.trades.map((e) => e.toJson()).toList(),
+      'accounts': state.accounts
+          .where((a) => a != SeedData.allAccountsLabel)
+          .toList(),
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -513,25 +933,42 @@ class DashboardController extends Notifier<DashboardState> {
           .map(TradeRecord.fromJson)
           .toList(growable: false);
 
+      final version = decoded['version'];
+      if (version != null && version != 1) {
+        state = state.copyWith(statusMessage: '导入失败：不支持的备份版本');
+        return false;
+      }
+
+      final accountsRaw = decoded['accounts'];
+      final accountLabels = accountsRaw is List
+          ? accountsRaw
+                .map((e) => e.toString().trim())
+                .where((e) => e.isNotEmpty && e != SeedData.allAccountsLabel)
+                .toList(growable: false)
+          : {
+              for (final h in holdings)
+                if (h.account.isNotEmpty) h.account,
+            }.toList(growable: false);
+
       await _source.saveHoldings(holdings);
       await _source.saveGroups(groups);
       await _source.saveTrades(trades);
+      await _source.saveAccounts(accountLabels);
 
       final next = state.copyWith(
         holdings: holdings,
         groups: groups,
         trades: trades,
+        accountLabels: accountLabels,
+        selectedAccount: SeedData.allAccountsLabel,
+        clearSelectedGroupId: true,
+        searchQuery: '',
         clearSelectedFundCode: true,
-        selectedFundNav: const [],
+        selectedFundNavHistory: const NavHistory.empty(),
         lastUpdated: DateTime.now(),
         statusMessage: '已成功导入 ${holdings.length} 条持仓数据',
       );
-      state = next.copyWith(
-        portfolioPoints: SeedData.generatePortfolioPoints(
-          next.filteredHoldings,
-          next.timeRange,
-        ),
-      );
+      state = _withPortfolio(next);
       return true;
     } catch (_) {
       state = state.copyWith(statusMessage: '导入失败：解析异常');
@@ -556,9 +993,12 @@ class DashboardController extends Notifier<DashboardState> {
       holdings: holdings,
       groups: SeedData.groups(),
       trades: SeedData.trades(),
-      portfolioPoints:
-          SeedData.generatePortfolioPoints(holdings, state.timeRange),
-      statusMessage: '已恢复示例持仓数据',
+      accountLabels: SeedData.accounts(),
+      portfolioPoints: SeedData.generatePortfolioPoints(
+        holdings,
+        state.timeRange,
+      ),
+      statusMessage: '已恢复示例自选基金',
       lastUpdated: DateTime.now(),
     );
     state = next;

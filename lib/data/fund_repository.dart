@@ -1,3 +1,4 @@
+import '../core/analytics/nav_series_builder.dart';
 import '../core/data/fund_data_source.dart';
 import '../core/models/fund_models.dart';
 import 'eastmoney_fund_api.dart';
@@ -5,11 +6,9 @@ import 'local_store.dart';
 import 'seed_data.dart';
 
 class FundRepository implements FundDataSource {
-  FundRepository({
-    LocalStore? store,
-    EastmoneyFundApi? api,
-  })  : _store = store ?? LocalStore(),
-        _api = api ?? EastmoneyFundApi();
+  FundRepository({LocalStore? store, EastmoneyFundApi? api})
+    : _store = store ?? LocalStore(),
+      _api = api ?? EastmoneyFundApi();
 
   final LocalStore _store;
   final EastmoneyFundApi _api;
@@ -37,7 +36,8 @@ class FundRepository implements FundDataSource {
             code: h.code,
             name: h.name,
             nav: h.latestNav,
-            navDate: '${h.updatedAt.year}-${h.updatedAt.month.toString().padLeft(2, '0')}-${h.updatedAt.day.toString().padLeft(2, '0')}',
+            navDate:
+                '${h.updatedAt.year}-${h.updatedAt.month.toString().padLeft(2, '0')}-${h.updatedAt.day.toString().padLeft(2, '0')}',
             estimatedNav: h.latestNav,
             estimatedChangePercent: h.estimatedChangePercent,
             dayChangePercent: h.dayChangePercent,
@@ -56,32 +56,10 @@ class FundRepository implements FundDataSource {
   }
 
   @override
-  Future<List<NavPoint>> fetchNavHistory(
-    String code, {
-    TimeRange range = TimeRange.monthly,
-  }) async {
-    final remote = await _api.fetchNavHistory(code, range: range);
-    if (remote.isNotEmpty) return remote;
-
-    final holdings = await loadHoldings();
-    final match = holdings.cast<FundHolding?>().firstWhere(
-          (h) => h?.code == code,
-          orElse: () => null,
-        );
-    final holding = match ??
-        FundHolding(
-          code: code,
-          name: code,
-          account: '支付宝',
-          groupName: '核心宽基',
-          shares: 0,
-          costNav: 1.0,
-          latestNav: 1.0,
-          dayChangePercent: 0.0,
-          estimatedChangePercent: 0.0,
-          updatedAt: DateTime.now(),
-        );
-    return SeedData.generateFallbackNavHistory(holding, range);
+  Future<NavHistory> fetchNavHistory(String code) async {
+    final remote = await _api.fetchNavHistory(code);
+    if (remote.isEmpty) return const NavHistory.empty();
+    return buildNavHistory(points: remote);
   }
 
   @override
@@ -131,6 +109,21 @@ class FundRepository implements FundDataSource {
     await _store.writeTrades(trades);
   }
 
+  @override
+  Future<List<String>> loadAccounts() async {
+    final saved = await _store.readAccounts();
+    if (saved != null) return saved;
+
+    final seed = SeedData.accounts();
+    await _store.writeAccounts(seed);
+    return seed;
+  }
+
+  @override
+  Future<void> saveAccounts(List<String> accounts) async {
+    await _store.writeAccounts(accounts);
+  }
+
   Future<DateTime?> loadLastUpdatedAt() => _store.readLastUpdatedAt();
 
   Future<String> exportAllJson() => _store.exportAllJson();
@@ -142,6 +135,7 @@ class FundRepository implements FundDataSource {
     await _store.writeHoldings(SeedData.holdings());
     await _store.writeGroups(SeedData.groups());
     await _store.writeTrades(SeedData.trades());
+    await _store.writeAccounts(SeedData.accounts());
     await _store.writeLastUpdatedAt(DateTime.now());
   }
 }

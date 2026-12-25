@@ -7,11 +7,11 @@ enum TimeRange {
   yearly;
 
   String get label => switch (this) {
-        TimeRange.daily => '日',
-        TimeRange.weekly => '周',
-        TimeRange.monthly => '月',
-        TimeRange.yearly => '年',
-      };
+    TimeRange.daily => '日',
+    TimeRange.weekly => '周',
+    TimeRange.monthly => '月',
+    TimeRange.yearly => '年',
+  };
 }
 
 @immutable
@@ -64,30 +64,31 @@ class FundQuote {
   }
 
   Map<String, dynamic> toJson() => {
-        'code': code,
-        'name': name,
-        'nav': nav,
-        'navDate': navDate,
-        'estimatedNav': estimatedNav,
-        'estimatedChangePercent': estimatedChangePercent,
-        'dayChangePercent': dayChangePercent,
-        'updatedAt': updatedAt.toIso8601String(),
-        'category': category,
-      };
+    'code': code,
+    'name': name,
+    'nav': nav,
+    'navDate': navDate,
+    'estimatedNav': estimatedNav,
+    'estimatedChangePercent': estimatedChangePercent,
+    'dayChangePercent': dayChangePercent,
+    'updatedAt': updatedAt.toIso8601String(),
+    'category': category,
+  };
 
   factory FundQuote.fromJson(Map<String, dynamic> json) => FundQuote(
-        code: json['code'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        nav: (json['nav'] as num?)?.toDouble() ?? 0.0,
-        navDate: json['navDate'] as String? ?? '',
-        estimatedNav: (json['estimatedNav'] as num?)?.toDouble() ?? 0.0,
-        estimatedChangePercent:
-            (json['estimatedChangePercent'] as num?)?.toDouble() ?? 0.0,
-        dayChangePercent: (json['dayChangePercent'] as num?)?.toDouble() ?? 0.0,
-        updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
-            DateTime.fromMillisecondsSinceEpoch(0),
-        category: json['category'] as String? ?? '',
-      );
+    code: json['code'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    nav: (json['nav'] as num?)?.toDouble() ?? 0.0,
+    navDate: json['navDate'] as String? ?? '',
+    estimatedNav: (json['estimatedNav'] as num?)?.toDouble() ?? 0.0,
+    estimatedChangePercent:
+        (json['estimatedChangePercent'] as num?)?.toDouble() ?? 0.0,
+    dayChangePercent: (json['dayChangePercent'] as num?)?.toDouble() ?? 0.0,
+    updatedAt:
+        DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+    category: json['category'] as String? ?? '',
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -106,16 +107,16 @@ class FundQuote {
 
   @override
   int get hashCode => Object.hash(
-        code,
-        name,
-        nav,
-        navDate,
-        estimatedNav,
-        estimatedChangePercent,
-        dayChangePercent,
-        updatedAt,
-        category,
-      );
+    code,
+    name,
+    nav,
+    navDate,
+    estimatedNav,
+    estimatedChangePercent,
+    dayChangePercent,
+    updatedAt,
+    category,
+  );
 }
 
 @immutable
@@ -123,29 +124,44 @@ class NavPoint {
   const NavPoint({
     required this.date,
     required this.nav,
-    required this.accNav,
-    required this.changePercent,
+    this.accNav,
+    this.changePercent,
+    this.corporateAction,
   });
 
   final DateTime date;
   final double nav;
-  final double accNav;
-  final double changePercent;
+
+  /// Cumulative NAV when disclosed. Never fabricate this from unit NAV.
+  final double? accNav;
+
+  /// Daily NAV growth rate in percentage points, e.g. 0.54 means +0.54%.
+  /// Source-adjusted for dividends and share splits.
+  final double? changePercent;
+
+  /// Source-provided note for a dividend/split day, when present.
+  final String? corporateAction;
 
   Map<String, dynamic> toJson() => {
-        'date': date.toIso8601String(),
-        'nav': nav,
-        'accNav': accNav,
-        'changePercent': changePercent,
-      };
+    'date': date.toIso8601String(),
+    'nav': nav,
+    'accNav': accNav,
+    'changePercent': changePercent,
+    'corporateAction': corporateAction,
+  };
 
   factory NavPoint.fromJson(Map<String, dynamic> json) => NavPoint(
-        date: DateTime.tryParse(json['date'] as String? ?? '') ??
-            DateTime.fromMillisecondsSinceEpoch(0),
-        nav: (json['nav'] as num?)?.toDouble() ?? 0.0,
-        accNav: (json['accNav'] as num?)?.toDouble() ?? 0.0,
-        changePercent: (json['changePercent'] as num?)?.toDouble() ?? 0.0,
-      );
+    date:
+        DateTime.tryParse(json['date'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+    nav: (json['nav'] as num?)?.toDouble() ?? 0.0,
+    accNav: (json['accNav'] as num?)?.toDouble(),
+    changePercent: (json['changePercent'] as num?)?.toDouble(),
+    corporateAction: switch (json['corporateAction']) {
+      final String value when value.trim().isNotEmpty => value.trim(),
+      _ => null,
+    },
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -155,10 +171,84 @@ class NavPoint {
           date == other.date &&
           nav == other.nav &&
           accNav == other.accNav &&
-          changePercent == other.changePercent;
+          changePercent == other.changePercent &&
+          corporateAction == other.corporateAction;
 
   @override
-  int get hashCode => Object.hash(date, nav, accNav, changePercent);
+  int get hashCode =>
+      Object.hash(date, nav, accNav, changePercent, corporateAction);
+}
+
+enum NavHistorySource { remote, fallback }
+
+enum NavDataIssue {
+  empty,
+  duplicateDate,
+  invalidNav,
+  missingDailyReturn,
+  inconsistentDailyReturn,
+  insufficientHistory,
+}
+
+@immutable
+class NavHistory {
+  const NavHistory({
+    required this.points,
+    required this.source,
+    required this.adjustedNav,
+    required this.adjustedStartIndex,
+    this.issue,
+  });
+
+  const NavHistory.empty()
+    : points = const [],
+      source = NavHistorySource.remote,
+      adjustedNav = const [],
+      adjustedStartIndex = 0,
+      issue = NavDataIssue.empty;
+
+  const NavHistory.fallback({required this.points})
+    : source = NavHistorySource.fallback,
+      adjustedNav = const [],
+      adjustedStartIndex = 0,
+      issue = null;
+
+  final List<NavPoint> points;
+  final NavHistorySource source;
+
+  /// Adjusted NAV aligned with [points] starting at [adjustedStartIndex].
+  ///
+  /// Empty for fallback or invalid remote series. Non-empty series use the
+  /// longest validated trailing segment of source daily returns.
+  final List<double> adjustedNav;
+  final int adjustedStartIndex;
+  final NavDataIssue? issue;
+
+  bool get hasAdjustedSeries =>
+      adjustedNav.isNotEmpty &&
+      adjustedNav.length == points.length - adjustedStartIndex;
+
+  bool get canComputeIndicators =>
+      source == NavHistorySource.remote &&
+      issue == null &&
+      hasAdjustedSeries &&
+      adjustedNav.length >= 2;
+
+  bool get hasDiscardedPrefix => adjustedStartIndex > 0;
+
+  DateTime? get adjustedStartDate =>
+      hasAdjustedSeries ? points[adjustedStartIndex].date : null;
+
+  List<NavPoint> pointsForRange(TimeRange range) {
+    final limit = switch (range) {
+      TimeRange.daily => 7,
+      TimeRange.weekly => 14,
+      TimeRange.monthly => 30,
+      TimeRange.yearly => 250,
+    };
+    if (points.length <= limit) return points;
+    return points.sublist(points.length - limit);
+  }
 }
 
 @immutable
@@ -233,32 +323,33 @@ class FundHolding {
   }
 
   Map<String, dynamic> toJson() => {
-        'code': code,
-        'name': name,
-        'account': account,
-        'groupName': groupName,
-        'shares': shares,
-        'costNav': costNav,
-        'latestNav': latestNav,
-        'dayChangePercent': dayChangePercent,
-        'estimatedChangePercent': estimatedChangePercent,
-        'updatedAt': updatedAt.toIso8601String(),
-      };
+    'code': code,
+    'name': name,
+    'account': account,
+    'groupName': groupName,
+    'shares': shares,
+    'costNav': costNav,
+    'latestNav': latestNav,
+    'dayChangePercent': dayChangePercent,
+    'estimatedChangePercent': estimatedChangePercent,
+    'updatedAt': updatedAt.toIso8601String(),
+  };
 
   factory FundHolding.fromJson(Map<String, dynamic> json) => FundHolding(
-        code: json['code'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        account: json['account'] as String? ?? '',
-        groupName: json['groupName'] as String? ?? '',
-        shares: (json['shares'] as num?)?.toDouble() ?? 0.0,
-        costNav: (json['costNav'] as num?)?.toDouble() ?? 0.0,
-        latestNav: (json['latestNav'] as num?)?.toDouble() ?? 0.0,
-        dayChangePercent: (json['dayChangePercent'] as num?)?.toDouble() ?? 0.0,
-        estimatedChangePercent:
-            (json['estimatedChangePercent'] as num?)?.toDouble() ?? 0.0,
-        updatedAt: DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
-            DateTime.fromMillisecondsSinceEpoch(0),
-      );
+    code: json['code'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    account: json['account'] as String? ?? '',
+    groupName: json['groupName'] as String? ?? '',
+    shares: (json['shares'] as num?)?.toDouble() ?? 0.0,
+    costNav: (json['costNav'] as num?)?.toDouble() ?? 0.0,
+    latestNav: (json['latestNav'] as num?)?.toDouble() ?? 0.0,
+    dayChangePercent: (json['dayChangePercent'] as num?)?.toDouble() ?? 0.0,
+    estimatedChangePercent:
+        (json['estimatedChangePercent'] as num?)?.toDouble() ?? 0.0,
+    updatedAt:
+        DateTime.tryParse(json['updatedAt'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -278,17 +369,17 @@ class FundHolding {
 
   @override
   int get hashCode => Object.hash(
-        code,
-        name,
-        account,
-        groupName,
-        shares,
-        costNav,
-        latestNav,
-        dayChangePercent,
-        estimatedChangePercent,
-        updatedAt,
-      );
+    code,
+    name,
+    account,
+    groupName,
+    shares,
+    costNav,
+    latestNav,
+    dayChangePercent,
+    estimatedChangePercent,
+    updatedAt,
+  );
 }
 
 @immutable
@@ -303,11 +394,7 @@ class WatchGroup {
   final String name;
   final List<String> fundCodes;
 
-  WatchGroup copyWith({
-    String? id,
-    String? name,
-    List<String>? fundCodes,
-  }) {
+  WatchGroup copyWith({String? id, String? name, List<String>? fundCodes}) {
     return WatchGroup(
       id: id ?? this.id,
       name: name ?? this.name,
@@ -316,19 +403,20 @@ class WatchGroup {
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'fundCodes': fundCodes,
-      };
+    'id': id,
+    'name': name,
+    'fundCodes': fundCodes,
+  };
 
   factory WatchGroup.fromJson(Map<String, dynamic> json) => WatchGroup(
-        id: json['id'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        fundCodes: (json['fundCodes'] as List<dynamic>?)
-                ?.map((e) => e.toString())
-                .toList(growable: false) ??
-            const [],
-      );
+    id: json['id'] as String? ?? '',
+    name: json['name'] as String? ?? '',
+    fundCodes:
+        (json['fundCodes'] as List<dynamic>?)
+            ?.map((e) => e.toString())
+            .toList(growable: false) ??
+        const [],
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -355,6 +443,7 @@ class TradeRecord {
     required this.nav,
     required this.date,
     required this.account,
+    this.appliedToHoldings = false,
   });
 
   final String id;
@@ -369,6 +458,10 @@ class TradeRecord {
   final DateTime date;
   final String account;
 
+  /// Whether this trade has been folded into the current holding position.
+  /// Legacy/seed records are display-only history and stay false.
+  final bool appliedToHoldings;
+
   TradeRecord copyWith({
     String? id,
     String? code,
@@ -379,6 +472,7 @@ class TradeRecord {
     double? nav,
     DateTime? date,
     String? account,
+    bool? appliedToHoldings,
   }) {
     return TradeRecord(
       id: id ?? this.id,
@@ -390,33 +484,37 @@ class TradeRecord {
       nav: nav ?? this.nav,
       date: date ?? this.date,
       account: account ?? this.account,
+      appliedToHoldings: appliedToHoldings ?? this.appliedToHoldings,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'code': code,
-        'fundName': fundName,
-        'type': type,
-        'amount': amount,
-        'shares': shares,
-        'nav': nav,
-        'date': date.toIso8601String(),
-        'account': account,
-      };
+    'id': id,
+    'code': code,
+    'fundName': fundName,
+    'type': type,
+    'amount': amount,
+    'shares': shares,
+    'nav': nav,
+    'date': date.toIso8601String(),
+    'account': account,
+    'appliedToHoldings': appliedToHoldings,
+  };
 
   factory TradeRecord.fromJson(Map<String, dynamic> json) => TradeRecord(
-        id: json['id'] as String? ?? '',
-        code: json['code'] as String? ?? '',
-        fundName: json['fundName'] as String? ?? '',
-        type: json['type'] as String? ?? 'buy',
-        amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
-        shares: (json['shares'] as num?)?.toDouble() ?? 0.0,
-        nav: (json['nav'] as num?)?.toDouble() ?? 0.0,
-        date: DateTime.tryParse(json['date'] as String? ?? '') ??
-            DateTime.fromMillisecondsSinceEpoch(0),
-        account: json['account'] as String? ?? '',
-      );
+    id: json['id'] as String? ?? '',
+    code: json['code'] as String? ?? '',
+    fundName: json['fundName'] as String? ?? '',
+    type: json['type'] as String? ?? 'buy',
+    amount: (json['amount'] as num?)?.toDouble() ?? 0.0,
+    shares: (json['shares'] as num?)?.toDouble() ?? 0.0,
+    nav: (json['nav'] as num?)?.toDouble() ?? 0.0,
+    date:
+        DateTime.tryParse(json['date'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+    account: json['account'] as String? ?? '',
+    appliedToHoldings: json['appliedToHoldings'] as bool? ?? false,
+  );
 
   @override
   bool operator ==(Object other) =>
@@ -431,11 +529,22 @@ class TradeRecord {
           shares == other.shares &&
           nav == other.nav &&
           date == other.date &&
-          account == other.account;
+          account == other.account &&
+          appliedToHoldings == other.appliedToHoldings;
 
   @override
-  int get hashCode =>
-      Object.hash(id, code, fundName, type, amount, shares, nav, date, account);
+  int get hashCode => Object.hash(
+    id,
+    code,
+    fundName,
+    type,
+    amount,
+    shares,
+    nav,
+    date,
+    account,
+    appliedToHoldings,
+  );
 }
 
 @immutable
@@ -455,21 +564,22 @@ class PortfolioPoint {
   final double changePercent;
 
   Map<String, dynamic> toJson() => {
-        'date': date.toIso8601String(),
-        'label': label,
-        'totalValue': totalValue,
-        'profit': profit,
-        'changePercent': changePercent,
-      };
+    'date': date.toIso8601String(),
+    'label': label,
+    'totalValue': totalValue,
+    'profit': profit,
+    'changePercent': changePercent,
+  };
 
   factory PortfolioPoint.fromJson(Map<String, dynamic> json) => PortfolioPoint(
-        date: DateTime.tryParse(json['date'] as String? ?? '') ??
-            DateTime.fromMillisecondsSinceEpoch(0),
-        label: json['label'] as String? ?? '',
-        totalValue: (json['totalValue'] as num?)?.toDouble() ?? 0.0,
-        profit: (json['profit'] as num?)?.toDouble() ?? 0.0,
-        changePercent: (json['changePercent'] as num?)?.toDouble() ?? 0.0,
-      );
+    date:
+        DateTime.tryParse(json['date'] as String? ?? '') ??
+        DateTime.fromMillisecondsSinceEpoch(0),
+    label: json['label'] as String? ?? '',
+    totalValue: (json['totalValue'] as num?)?.toDouble() ?? 0.0,
+    profit: (json['profit'] as num?)?.toDouble() ?? 0.0,
+    changePercent: (json['changePercent'] as num?)?.toDouble() ?? 0.0,
+  );
 
   @override
   bool operator ==(Object other) =>

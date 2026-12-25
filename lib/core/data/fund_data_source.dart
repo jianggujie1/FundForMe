@@ -6,10 +6,7 @@ abstract class FundDataSource {
 
   Future<FundQuote?> fetchRealtimeQuote(String code);
 
-  Future<List<NavPoint>> fetchNavHistory(
-    String code, {
-    TimeRange range = TimeRange.monthly,
-  });
+  Future<NavHistory> fetchNavHistory(String code);
 
   Future<List<FundHolding>> loadHoldings();
 
@@ -22,4 +19,8 @@ abstract class FundDataSource {
   Future<List<TradeRecord>> loadTrades();
 
   Future<void> saveTrades(List<TradeRecord> trades);
+
+  Future<List<String>> loadAccounts();
+
+  Future<void> saveAccounts(List<String> accounts);
 }

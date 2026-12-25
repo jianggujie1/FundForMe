@@ -10,6 +10,7 @@ class LocalStore {
   static const String _holdingsKey = 'fund_for_me.holdings';
   static const String _groupsKey = 'fund_for_me.groups';
   static const String _tradesKey = 'fund_for_me.trades';
+  static const String _accountsKey = 'fund_for_me.accounts';
   static const String _lastUpdatedKey = 'fund_for_me.last_updated_at';
 
   SharedPreferences? _preferences;
@@ -57,6 +58,27 @@ class LocalStore {
     await prefs.setString(_tradesKey, encoded);
   }
 
+  Future<List<String>?> readAccounts() async {
+    final prefs = await _prefs();
+    final raw = prefs.getString(_accountsKey);
+    if (raw == null) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .map((e) => e.toString().trim())
+          .where((e) => e.isNotEmpty)
+          .toList(growable: false);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> writeAccounts(List<String> accounts) async {
+    final prefs = await _prefs();
+    await prefs.setString(_accountsKey, jsonEncode(accounts));
+  }
+
   Future<DateTime?> readLastUpdatedAt() async {
     final prefs = await _prefs();
     final raw = prefs.getString(_lastUpdatedKey);
@@ -73,6 +95,7 @@ class LocalStore {
     final holdings = await readHoldings() ?? const <FundHolding>[];
     final groups = await readGroups() ?? const <WatchGroup>[];
     final trades = await readTrades() ?? const <TradeRecord>[];
+    final accounts = await readAccounts() ?? const <String>[];
     final lastUpdatedAt = await readLastUpdatedAt();
 
     final payload = {
@@ -82,6 +105,7 @@ class LocalStore {
       'holdings': holdings.map((e) => e.toJson()).toList(),
       'groups': groups.map((e) => e.toJson()).toList(),
       'trades': trades.map((e) => e.toJson()).toList(),
+      'accounts': accounts,
     };
     return const JsonEncoder.withIndent('  ').convert(payload);
   }
@@ -115,6 +139,15 @@ class LocalStore {
       await writeHoldings(holdings);
       await writeGroups(groups);
       await writeTrades(trades);
+      final accountsRaw = decoded['accounts'];
+      if (accountsRaw is List) {
+        await writeAccounts(
+          accountsRaw
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList(growable: false),
+        );
+      }
 
       final lastUpdatedRaw = decoded['lastUpdatedAt'] as String?;
       final parsedTime = lastUpdatedRaw != null
@@ -132,6 +165,7 @@ class LocalStore {
     await prefs.remove(_holdingsKey);
     await prefs.remove(_groupsKey);
     await prefs.remove(_tradesKey);
+    await prefs.remove(_accountsKey);
     await prefs.remove(_lastUpdatedKey);
   }
 

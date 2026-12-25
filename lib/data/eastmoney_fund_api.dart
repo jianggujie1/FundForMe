@@ -6,19 +6,20 @@ import '../core/models/fund_models.dart';
 
 class EastmoneyFundApi {
   EastmoneyFundApi({Dio? dio})
-      : _dio = dio ??
-            Dio(
-              BaseOptions(
-                connectTimeout: const Duration(seconds: 8),
-                receiveTimeout: const Duration(seconds: 10),
-                headers: const {
-                  'User-Agent':
-                      'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 '
-                          '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-                  'Referer': 'http://fund.eastmoney.com/',
-                },
-              ),
-            );
+    : _dio =
+          dio ??
+          Dio(
+            BaseOptions(
+              connectTimeout: const Duration(seconds: 8),
+              receiveTimeout: const Duration(seconds: 10),
+              headers: const {
+                'User-Agent':
+                    'Mozilla/5.0 (X11; Linux aarch64) AppleWebKit/537.36 '
+                    '(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                'Referer': 'http://fund.eastmoney.com/',
+              },
+            ),
+          );
 
   final Dio _dio;
 
@@ -99,10 +100,7 @@ class EastmoneyFundApi {
     }
   }
 
-  Future<List<NavPoint>> fetchNavHistory(
-    String code, {
-    TimeRange range = TimeRange.monthly,
-  }) async {
+  Future<List<NavPoint>> fetchNavHistory(String code) async {
     final trimmed = code.trim();
     if (trimmed.isEmpty) return const [];
 
@@ -113,7 +111,7 @@ class EastmoneyFundApi {
       );
       final body = response.data;
       if (body == null || body.isEmpty) return const [];
-      return parsePingzhongNavTrend(body, range: range);
+      return parsePingzhongNavTrend(body);
     } catch (_) {
       return const [];
     }
@@ -160,10 +158,10 @@ class EastmoneyFundApi {
 
   /// Parses `Data_netWorthTrend = [...];` (and optional `Data_ACWorthTrend`)
   /// from an Eastmoney pingzhongdata JavaScript payload.
-  static List<NavPoint> parsePingzhongNavTrend(
-    String body, {
-    TimeRange range = TimeRange.monthly,
-  }) {
+  ///
+  /// The full history is returned; range slicing is a presentation concern.
+  /// Missing fields stay null and are never replaced with 0 or unit NAV.
+  static List<NavPoint> parsePingzhongNavTrend(String body) {
     final netMatch = RegExp(r'Data_netWorthTrend\s*=\s*(\[[\s\S]*?\])\s*;')
         .firstMatch(body);
     if (netMatch == null) return const [];
@@ -186,8 +184,8 @@ class EastmoneyFundApi {
             for (final pair in decodedAcc) {
               if (pair is List && pair.length >= 2) {
                 final ts = _toInt(pair[0]);
-                final val = _toDouble(pair[1]);
-                if (ts != null) {
+                final val = _toNullableDouble(pair[1]);
+                if (ts != null && val != null && val > 0) {
                   accByTimestamp[ts] = val;
                 }
               }
@@ -202,31 +200,26 @@ class EastmoneyFundApi {
       for (final item in decodedNet) {
         if (item is! Map<String, dynamic>) continue;
         final ts = _toInt(item['x']);
-        if (ts == null) continue;
-        final nav = _toDouble(item['y']);
-        final accNav = accByTimestamp[ts] ?? nav;
-        final changePercent = _toDouble(item['equityReturn']);
+        final nav = _toNullableDouble(item['y']);
+        if (ts == null || ts <= 0 || nav == null || nav <= 0) continue;
+
+        final actionRaw = item['unitMoney'];
+        final action = actionRaw is String && actionRaw.trim().isNotEmpty
+            ? actionRaw.trim()
+            : null;
 
         points.add(
           NavPoint(
             date: DateTime.fromMillisecondsSinceEpoch(ts),
             nav: nav,
-            accNav: accNav,
-            changePercent: changePercent,
+            accNav: accByTimestamp[ts],
+            changePercent: _toNullableDouble(item['equityReturn']),
+            corporateAction: action,
           ),
         );
       }
 
-      if (points.isEmpty) return const [];
-
-      final limit = switch (range) {
-        TimeRange.daily => 7,
-        TimeRange.weekly => 14,
-        TimeRange.monthly => 30,
-        TimeRange.yearly => 250,
-      };
-      if (points.length <= limit) return points;
-      return points.sublist(points.length - limit);
+      return points;
     } catch (_) {
       return const [];
     }
@@ -237,6 +230,18 @@ class EastmoneyFundApi {
     if (value is num) return value.toDouble();
     final parsed = double.tryParse(value.toString().trim());
     return parsed ?? fallback;
+  }
+
+  static double? _toNullableDouble(dynamic value) {
+    if (value == null) return null;
+    if (value is num) {
+      final parsed = value.toDouble();
+      return parsed.isFinite ? parsed : null;
+    }
+    final text = value.toString().trim();
+    if (text.isEmpty) return null;
+    final parsed = double.tryParse(text);
+    return parsed != null && parsed.isFinite ? parsed : null;
   }
 
   static int? _toInt(dynamic value) {
